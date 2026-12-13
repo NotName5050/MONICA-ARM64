@@ -22,6 +22,36 @@ jobs:
           ref: 342d6125bcda31f8bbda5df4a74afcf4b2d8c681
           persist-credentials: false
 
+      - name: Actualizar LLVM y Clang
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          choco upgrade llvm --version=22.1.8 -y --allow-downgrade --force
+
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) {
+            throw 'Error instalando LLVM'
+          }
+
+          $llvm = "$env:ProgramFiles\LLVM\bin"
+          $clang = "$llvm\clang.exe"
+
+          if (!(Test-Path $clang)) {
+            throw 'No se encontro Clang'
+          }
+
+          $version = & $clang --version | Out-String
+          Write-Host $version
+
+          if ($version -notmatch 'clang version (\d+)') {
+            throw 'No se pudo identificar la version de Clang'
+          }
+
+          if ([int]$Matches[1] -lt 22) {
+            throw 'Se requiere Clang 22 o superior'
+          }
+
+          Add-Content $env:GITHUB_PATH $llvm
+
       - name: Preparar Clang y el entorno de destino ARM64
         run: |
           $ErrorActionPreference = 'Stop'
@@ -58,6 +88,7 @@ jobs:
             }
           }
 
+          & "$llvm\clang.exe" --version
           Get-Command ninja, cmake
 
           $env:Path.Split(';') | Where-Object {
