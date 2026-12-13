@@ -1,5 +1,6 @@
 name: MONICA - llama.cpp b8500 Windows ARMv8-A
-'on':
+
+on:
   workflow_dispatch:
 
 permissions:
@@ -9,11 +10,12 @@ jobs:
   build:
     runs-on: windows-2025
     timeout-minutes: 60
+
     defaults:
       run:
         shell: pwsh
+
     steps:
-      # Solo se obtiene el código público, nunca el contenido del repositorio propio.
       - uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
@@ -23,92 +25,178 @@ jobs:
       - name: Preparar Clang y el entorno de destino ARM64
         run: |
           $ErrorActionPreference = 'Stop'
+
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.ARM64 -property installationPath
-          if (!$vs) { throw 'Faltan herramientas ARM64 de Visual Studio' }
+
+          if (!$vs) {
+            throw 'Faltan herramientas ARM64 de Visual Studio'
+          }
+
           $vcvars = "$vs\VC\Auxiliary\Build\vcvarsall.bat"
+
           $vars = cmd.exe /d /c "call `"$vcvars`" x64_arm64 >nul && set"
-          if ($LASTEXITCODE) { throw 'Error en vcvarsall' }
+
+          if ($LASTEXITCODE) {
+            throw 'Error en vcvarsall'
+          }
+
           foreach ($line in $vars) {
             if ($line -match '^(INCLUDE|LIB|LIBPATH|VCToolsInstallDir|WindowsSdkDir|WindowsSDKVersion|UniversalCRTSdkDir|UCRTVersion|VCToolsRedistDir)=') {
               Add-Content $env:GITHUB_ENV $line
             }
+
             if ($line -match '^Path=(.*)$') {
               $env:Path = $Matches[1]
             }
           }
+
           $llvm = "$env:ProgramFiles\LLVM\bin"
+
           foreach ($tool in 'clang.exe','clang++.exe','lld-link.exe') {
-            if (!(Test-Path "$llvm\$tool")) { throw "Falta $tool" }
+            if (!(Test-Path "$llvm\$tool")) {
+              throw "Falta $tool"
+            }
           }
+
           Get-Command ninja, cmake
-          $env:Path.Split(';') | Where-Object { $_ -like '*\Hostx64\arm64' -or $_ -like '*\bin\*\x64' } | Add-Content $env:GITHUB_PATH
+
+          $env:Path.Split(';') | Where-Object {
+            $_ -like '*\Hostx64\arm64' -or $_ -like '*\bin\*\x64'
+          } | Add-Content $env:GITHUB_PATH
+
           Add-Content $env:GITHUB_PATH $llvm
           Add-Content $env:GITHUB_ENV "VS_ROOT=$vs"
 
       - name: Configurar y comprobar las instrucciones de Clang
         run: |
           $ErrorActionPreference = 'Stop'
+
           $tc = 'cmake/arm64-windows-llvm.cmake'
           $original = Get-Content $tc -Raw
-          if (!$original.Contains('-march=armv8.7-a')) { throw 'Revisar toolchain de b8500' }
-          $original.Replace('-march=armv8.7-a','-march=armv8-a') | Set-Content $tc -Encoding utf8NoBOM
-          if (!(Select-String src/llama-arch.cpp -SimpleMatch '"mistral3"' -Quiet)) { throw 'Falta mistral3' }
+
+          if (!$original.Contains('-march=armv8.7-a')) {
+            throw 'Revisar toolchain de b8500'
+          }
+
+          $original.Replace('-march=armv8.7-a','-march=armv8-a') |
+            Set-Content $tc -Encoding utf8NoBOM
+
+          if (!(Select-String -Path 'src/llama-arch.cpp' -Pattern '"mistral3"' -SimpleMatch -Quiet)) {
+            throw 'Falta mistral3'
+          }
+
           $options = @(
-            '-G', 'Ninja', "-DCMAKE_TOOLCHAIN_FILE=$tc",
-            '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
-            '-DBUILD_SHARED_LIBS=ON', '-DGGML_CPU=ON', '-DGGML_NATIVE=OFF',
-            '-DGGML_CPU_ARM_ARCH=armv8-a', '-DGGML_CPU_KLEIDIAI=OFF',
-            '-DGGML_CPU_ALL_VARIANTS=OFF', '-DGGML_BACKEND_DL=OFF',
-            '-DGGML_OPENMP=OFF', '-DGGML_OPENMP_FETCH=OFF',
-            '-DGGML_OPENCL=OFF', '-DGGML_CUDA=OFF', '-DGGML_VULKAN=OFF',
-            '-DGGML_BLAS=OFF', '-DLLAMA_OPENSSL=OFF', '-DLLAMA_BUILD_SERVER=ON',
-            '-DLLAMA_BUILD_TOOLS=ON', '-DLLAMA_BUILD_EXAMPLES=OFF', '-DLLAMA_BUILD_TESTS=OFF'
+            '-G', 'Ninja',
+            "-DCMAKE_TOOLCHAIN_FILE=$tc",
+            '-DCMAKE_BUILD_TYPE=Release',
+            '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+            '-DBUILD_SHARED_LIBS=ON',
+            '-DGGML_CPU=ON',
+            '-DGGML_NATIVE=OFF',
+            '-DGGML_CPU_ARM_ARCH=armv8-a',
+            '-DGGML_CPU_KLEIDIAI=OFF',
+            '-DGGML_CPU_ALL_VARIANTS=OFF',
+            '-DGGML_BACKEND_DL=OFF',
+            '-DGGML_OPENMP=OFF',
+            '-DGGML_OPENMP_FETCH=OFF',
+            '-DGGML_OPENCL=OFF',
+            '-DGGML_CUDA=OFF',
+            '-DGGML_VULKAN=OFF',
+            '-DGGML_BLAS=OFF',
+            '-DLLAMA_OPENSSL=OFF',
+            '-DLLAMA_BUILD_SERVER=ON',
+            '-DLLAMA_BUILD_TOOLS=ON',
+            '-DLLAMA_BUILD_EXAMPLES=OFF',
+            '-DLLAMA_BUILD_TESTS=OFF'
           )
+
           cmake -S . -B build @options
-          if ($LASTEXITCODE) { throw 'Error de configuración' }
-          $commands = Get-Content build/compile_commands.json -Raw | ConvertFrom-Json
-          $units = @($commands | Where-Object { $_.file -match '\.(c|cc|cpp|cxx)$' })
-          if (!$units.Count) { throw 'Sin órdenes de compilación' }
+
+          if ($LASTEXITCODE) {
+            throw 'Error de configuracion'
+          }
+
+          $commands = Get-Content build/compile_commands.json -Raw |
+            ConvertFrom-Json
+
+          $units = @(
+            $commands | Where-Object {
+              $_.file -match '\.(c|cc|cpp|cxx)$'
+            }
+          )
+
+          if (!$units.Count) {
+            throw 'Sin ordenes de compilacion'
+          }
+
           foreach ($unit in $units) {
             $cmd = $unit.command
-            if ($cmd -notmatch 'clang' -or $cmd -notmatch '(arm64|aarch64)-pc-windows-msvc' -or
-                $cmd -notmatch '-march=armv8-a(?=\s|"|$)' -or
-                $cmd -match 'armv8\.7|-march=(?!armv8-a(?=\s|"|$))|-mcpu=|-mattr=|-target-feature|[+](sve|sme|i8mm|dotprod|fp16|bf16)|-fopenmp|GGML_USE_KLEIDIAI') {
+
+            if (
+              $cmd -notmatch 'clang' -or
+              $cmd -notmatch '(arm64|aarch64)-pc-windows-msvc' -or
+              $cmd -notmatch '-march=armv8-a(?=\s|"|$)' -or
+              $cmd -match 'armv8\.7|-march=(?!armv8-a(?=\s|"|$))|-mcpu=|-mattr=|-target-feature|[+](sve|sme|i8mm|dotprod|fp16|bf16)|-fopenmp|GGML_USE_KLEIDIAI'
+            ) {
               throw "Opciones no permitidas en $($unit.file): $cmd"
             }
           }
-          Write-Host "$($units.Count) órdenes ARMv8-A verificadas"
+
+          Write-Host "$($units.Count) ordenes ARMv8-A verificadas"
 
       - name: Compilar texto y multimodal
         run: |
           cmake --build build --parallel 3 --target llama-cli llama-mtmd-cli
-          if ($LASTEXITCODE) { throw 'Falló la compilación' }
+
+          if ($LASTEXITCODE) {
+            throw 'Fallo la compilacion'
+          }
 
       - name: Verificar binarios y reunir las DLL ARM64
         run: |
           $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Path dist | Out-Null
+
+          New-Item -ItemType Directory -Path dist -Force |
+            Out-Null
+
           foreach ($name in 'llama-cli.exe','llama-mtmd-cli.exe','llama.dll','mtmd.dll','ggml.dll','ggml-base.dll','ggml-cpu.dll') {
+
             $file = "build/bin/$name"
-            $bytes = [IO.File]::ReadAllBytes((Resolve-Path $file).Path)
+
+            $bytes = [IO.File]::ReadAllBytes(
+              (Resolve-Path $file).Path
+            )
+
             $pe = [BitConverter]::ToInt32($bytes, 60)
-            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0xAA64) { throw "No es ARM64: $name" }
+
+            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0xAA64) {
+              throw "No es ARM64: $name"
+            }
+
             Copy-Item $file dist
           }
-          # Runtime local para evitar la dependencia de MSVCP140 antigua del equipo.
+
           $crt = Get-Item "$env:VS_ROOT\VC\Redist\MSVC\14.*\arm64\Microsoft.VC*.CRT" |
-            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
-          if (!$crt) { throw 'Falta el redistribuible ARM64' }
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending |
+            Select-Object -First 1
+
+          if (!$crt) {
+            throw 'Falta el redistribuible ARM64'
+          }
+
           Copy-Item "$($crt.FullName)\*.dll" dist
-          if ((Get-Item dist/msvcp140.dll).VersionInfo.FileMinorPart -lt 40) { throw 'MSVCP140 anterior a 14.40' }
+
+          if ((Get-Item dist/msvcp140.dll).VersionInfo.FileMinorPart -lt 40) {
+            throw 'MSVCP140 anterior a 14.40'
+          }
+
           Get-Item dist/vcruntime140.dll
+
           Copy-Item LICENSE dist/LICENSE-llama.cpp.txt
 
-      # GitHub genera el ZIP directamente a partir de dist.
       - uses: actions/upload-artifact@v4
         with:
           name: MONICA-llama-b8500-Windows-ARMv8-A
           path: dist/
           if-no-files-found: error
           retention-days: 7
-
